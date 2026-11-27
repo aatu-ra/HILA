@@ -836,8 +836,8 @@ cf measure_niR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
     fM re_muMdmu=fM(),im_muMdmu=fM();
     re_muMdmu.e(0,0)=sinh(p.mu);
     re_muMdmu.e(1,1)=sinh(p.mu);
-    im_muMdmu.e(0,1)=cosh(p.mu);
-    im_muMdmu.e(1,0)=-cosh(p.mu);
+    im_muMdmu.e(0,1)=-cosh(p.mu);
+    im_muMdmu.e(1,0)=cosh(p.mu);
 
 
     Reduction<double> re = 0,im=0,phase_i=0;
@@ -870,12 +870,12 @@ cf measure_eiR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
     Direction d = Direction(NDIM - 1);
     move_filtered(S, bcmsid, d, ALL, false, Sd, p);
     onsites(ALL) {
-        im += S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
-        re += S[0][X].dot(p.re_muM*Sd[X]); //Real part
+        im += -S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
+        re += -S[0][X].dot(p.re_muM*Sd[X]); //Real part
         phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
     }
-    cf niR=(re.value()+I*im.value())*expi(-phase_i.value());
-    return niR;
+    cf eiR=(-re.value()-I*im.value())*expi(-phase_i.value());
+    return eiR;
 }
 
 
@@ -1576,6 +1576,9 @@ int main(int argc, char **argv) {
         hila::terminate(1);
     } else if(p.s==1) {
         hila::out0 << "Warning: replica number is set to s=1.\n";
+    } else if(p.s>1 && tlc<tl) {
+        hila::out0 << "Error: boundary lc smaller then boundary l. Current values are l=" << tl <<" and lc="<<tlc<<"\n";
+        hila::terminate(1);
     }
 
     // specify nearest neighbor topologies (needs to be done before calling lattice.setup())
@@ -1636,8 +1639,8 @@ int main(int argc, char **argv) {
     for (int i=2;i<NCOLOR;i++) {
         p.re_muM.e(i,i)=1;
     }
-    p.im_muM.e(0,1)=sinh(p.mu);
-    p.im_muM.e(1,0)=-sinh(p.mu);
+    p.im_muM.e(0,1)=-sinh(p.mu);
+    p.im_muM.e(1,0)=sinh(p.mu);
 
 
     std::string output_fname = string_format("O%d", NCOLOR);
@@ -1901,25 +1904,34 @@ int main(int argc, char **argv) {
                 if((trajectory + 1) % p.n_dump_mes == 0) {
                     //Phase
                     int imdump=(trajectory+1)/p.n_dump_mes;
+                    hila::out0<<"\n";
+                    hila::out0<<"Measurements:";
                     av_phase/=p.n_dump_mes;
                     comp_vec[0]=cos(av_phase); //Real part
                     comp_vec[1]=-sin(av_phase); //Imaginary part
                     bwrite_to_file(phase_ofile_name,comp_vec,p,imdump,first_phase);
-                    av_phase=0.0;
-
+                    
+                    
                     //ni
                     av_niR/=p.n_dump_mes;
                     comp_vec[0]=av_niR.re; //Real part
                     comp_vec[1]=av_niR.im; // Imaginary part
                     bwrite_to_file(ni_fname,comp_vec,p,imdump,first_phase);
-                    av_niR=cf(0.0,0.0);
+                    
+                    
 
                     //ei
                     av_eiR/=p.n_dump_mes;
                     comp_vec[0]=av_eiR.re; //Real part
                     comp_vec[1]=av_eiR.im; // Imaginary part
                     bwrite_to_file(ei_fname,comp_vec,p,imdump,first_phase);
+                    
+                    hila::out0<<"ni:  "<<av_niR/expi(-av_phase)<<"      ei:   "<<av_eiR/expi(-av_phase)<<"\n \n";
+
+
+                    av_niR=cf(0.0,0.0);
                     av_eiR=cf(0.0,0.0);
+                    av_phase=0.0;
                     first_phase=false;
                 }
             }
