@@ -836,8 +836,8 @@ cf measure_niR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
     fM re_muMdmu=fM(),im_muMdmu=fM();
     re_muMdmu.e(0,0)=sinh(p.mu);
     re_muMdmu.e(1,1)=sinh(p.mu);
-    im_muMdmu.e(0,1)=-cosh(p.mu);
-    im_muMdmu.e(1,0)=cosh(p.mu);
+    im_muMdmu.e(0,1)=cosh(p.mu);
+    im_muMdmu.e(1,0)=-cosh(p.mu);
 
 
     Reduction<double> re = 0,im=0,phase_i=0;
@@ -856,6 +856,28 @@ cf measure_niR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
     cf niR=(re.value()+I*im.value())*expi(-phase_i.value());
     return niR;
 }
+
+template <typename T, typename pT, typename atype = hila::arithmetic_type<T>>
+cf measure_eiR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters &p) {
+    // Measure the derivative of the action wrt to kappa (real and imaginary parts)
+
+    Reduction<double> re = 0,im=0,phase_i=0;
+    re.allreduce(false).delayed(true);
+    im.allreduce(false).delayed(true);
+    phase_i.allreduce(false).delayed(true);
+    Field<T> Sd;
+    // hopping terms only in the time direction:
+    Direction d = Direction(NDIM - 1);
+    move_filtered(S, bcmsid, d, ALL, false, Sd, p);
+    onsites(ALL) {
+        im += S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
+        re += S[0][X].dot(p.re_muM*Sd[X]); //Real part
+        phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
+    }
+    cf niR=(re.value()+I*im.value())*expi(-phase_i.value());
+    return niR;
+}
+
 
 template <typename T, typename pT, typename atype = hila::arithmetic_type<T>>
 double measure_ds_dalpha(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters &p) {
@@ -1614,9 +1636,8 @@ int main(int argc, char **argv) {
     for (int i=2;i<NCOLOR;i++) {
         p.re_muM.e(i,i)=1;
     }
-    p.im_muM.e(0,1)=-sinh(p.mu);
-    p.im_muM.e(1,0)=sinh(p.mu);
-
+    p.im_muM.e(0,1)=sinh(p.mu);
+    p.im_muM.e(1,0)=-sinh(p.mu);
 
 
     std::string output_fname = string_format("O%d", NCOLOR);
@@ -1672,10 +1693,16 @@ int main(int argc, char **argv) {
     phase_ofile_name=output_fname+"_phase.bout";
     std::vector<double> comp_vec(2, 0);
     // objects for computing ni
-    cf av_ni(0.0,0.0);
+    cf av_niR(0.0,0.0);
     std::string ni_fname;
     ni_fname=output_fname+"_ni.bout";
     std::vector<double> ni_vec(2, 0);
+
+    // objects for computing ni
+    cf av_eiR(0.0,0.0);
+    std::string ei_fname;
+    ei_fname=output_fname+"_ei.bout";
+    std::vector<double> ei_vec(2, 0);
     // use negative trajectory for thermal
     int start_traj = -p.n_therm;
 
@@ -1863,8 +1890,13 @@ int main(int argc, char **argv) {
                 av_phase+=s_im;
 
                 // Measure the charge density times the phase factor and add it to the sum
-                cf ni=measure_niR(S,bcmsid,p);
-                av_ni+=ni;
+                cf niR=measure_niR(S,bcmsid,p);
+                av_niR+=niR;
+
+                // Measure the energy density times the phase factor and add it to the sum
+                cf eiR=measure_eiR(S,bcmsid,p);
+                av_eiR+=eiR;
+
                 // Every n_dump_phase, the average is computed and stored in a file.
                 if((trajectory + 1) % p.n_dump_mes == 0) {
                     //Phase
@@ -1874,12 +1906,20 @@ int main(int argc, char **argv) {
                     comp_vec[1]=-sin(av_phase); //Imaginary part
                     bwrite_to_file(phase_ofile_name,comp_vec,p,imdump,first_phase);
                     av_phase=0.0;
+
                     //ni
-                    av_ni/=p.n_dump_mes;
-                    comp_vec[0]=av_ni.re; //Real part
-                    comp_vec[1]=av_ni.im; // Imaginary part
+                    av_niR/=p.n_dump_mes;
+                    comp_vec[0]=av_niR.re; //Real part
+                    comp_vec[1]=av_niR.im; // Imaginary part
                     bwrite_to_file(ni_fname,comp_vec,p,imdump,first_phase);
-                    av_ni=cf(0.0,0.0);
+                    av_niR=cf(0.0,0.0);
+
+                    //ei
+                    av_eiR/=p.n_dump_mes;
+                    comp_vec[0]=av_eiR.re; //Real part
+                    comp_vec[1]=av_eiR.im; // Imaginary part
+                    bwrite_to_file(ei_fname,comp_vec,p,imdump,first_phase);
+                    av_eiR=cf(0.0,0.0);
                     first_phase=false;
                 }
             }

@@ -10,10 +10,10 @@ boundary l             2.5
 boundary lc            2.75
 alpha                  0.5
 dalpha                 0.5
-update algorithm       0
+update algorithm       1
 number of trajectories 10000
-updates per traj       250
-number of hits         1
+updates per traj       1500
+number of hits         5
 thermalization trajs   500
 interpolation steps    200
 trajs/mes dump         200
