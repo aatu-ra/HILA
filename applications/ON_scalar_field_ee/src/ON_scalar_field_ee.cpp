@@ -841,9 +841,6 @@ cf measure_niR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
 
 
     Reduction<double> re = 0,im=0,phase_i=0;
-    re.allreduce(false).delayed(true);
-    im.allreduce(false).delayed(true);
-    phase_i.allreduce(false).delayed(true);
     Field<T> Sd;
     // hopping terms only in the time direction:
     Direction d = Direction(NDIM - 1);
@@ -863,16 +860,21 @@ cf measure_eiR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
 
     Reduction<double> re = 0,im=0,phase_i=0;
     re.allreduce(false).delayed(true);
-    im.allreduce(false).delayed(true);
-    phase_i.allreduce(false).delayed(true);
     Field<T> Sd;
     // hopping terms only in the time direction:
-    Direction d = Direction(NDIM - 1);
-    move_filtered(S, bcmsid, d, ALL, false, Sd, p);
-    onsites(ALL) {
-        im += -S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
-        re += -S[0][X].dot(p.re_muM*Sd[X]); //Real part
-        phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
+    foralldir(d) {
+        if (d<NDIM-1) {
+            onsites(ALL) {
+                re += - S[0][X].dot(S[0][X + d]);
+            }
+        } else {
+            move_filtered(S, bcmsid, d, ALL, false, Sd, p);
+            onsites(ALL) {
+                im += -S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
+                re += -S[0][X].dot(p.re_muM*Sd[X]); //Real part
+                phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
+            }
+        }
     }
     cf eiR=(-re.value()-I*im.value())*expi(-phase_i.value());
     return eiR;
@@ -1734,7 +1736,6 @@ int main(int argc, char **argv) {
 
     hila::timer update_timer("Updates");
     hila::timer measure_timer("Measurements");
-
     // Optimize the width of the gaussian distribution used by the Metropolis update so that the acceptance probability is 0.5
     if (!cont && ualg!=0) {
         p.sigma=0.01; // width of the distribution
@@ -1926,7 +1927,7 @@ int main(int argc, char **argv) {
                     comp_vec[1]=av_eiR.im; // Imaginary part
                     bwrite_to_file(ei_fname,comp_vec,p,imdump,first_phase);
                     
-                    hila::out0<<"ni:  "<<av_niR/expi(-av_phase)<<"      ei:   "<<av_eiR/expi(-av_phase)<<"\n \n";
+                    hila::out0<<"ni:  "<<(av_niR/expi(-av_phase))/lattice.volume()<<"      ei:   "<<(av_eiR/expi(-av_phase))/lattice.volume()<<"\n \n";
 
 
                     av_niR=cf(0.0,0.0);
