@@ -4,6 +4,7 @@
 #% ON_scalar_field_ee make options 
 #%     NCOL=<N>              - O(N) scalar field (default: 4)
 #%     NDIM=D                - number of dimensions D of the lattice
+#&     MOMENTUMSPACE=0|1      - use momentum space shell (1) or position space slab (0) as entangling region (default: 1)
 #% 
 
 # Give the location of the top level distribution directory wrt. this location.
