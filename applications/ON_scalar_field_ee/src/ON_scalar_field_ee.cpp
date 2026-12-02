@@ -817,7 +817,6 @@ template <typename T, typename pT, typename atype = hila::arithmetic_type<T>>
 double measure_s_im(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters &p) {
     //Computes the imaginary part of the action
     Reduction<double> s_im=0;
-    s_im.allreduce(false).delayed(true);
     Field<T> Sd;
     // hopping terms only in the time direction:
     Direction d = Direction(NDIM - 1);
@@ -1331,7 +1330,6 @@ void measure_stuff(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parame
     measure_s(S, bcmsid, p, s_kin,s_re,s_im);
     s_kin /= lattice.volume();
     s_re /= lattice.volume();
-    s_im /= lattice.volume();
     auto ds = measure_ds_dalpha(S, bcmsid, p);
 
     hila::out0 << string_format("MEAS % 0.8e % 0.8e % 0.8e % 0.12e\n", s_kin, s_re,s_im, ds);
@@ -1644,7 +1642,6 @@ int main(int argc, char **argv) {
     p.im_muM.e(0,1)=-sinh(p.mu);
     p.im_muM.e(1,0)=sinh(p.mu);
 
-
     std::string output_fname = string_format("O%d", NCOLOR);
     output_fname += string_format("_d%d", NDIM);
     foralldir(d) {
@@ -1693,21 +1690,21 @@ int main(int argc, char **argv) {
         }
     }
     // objects for computing the average phase
-    ftype av_phase=0.0;
+    cf av_phase(0.0,0.0);
     std::string phase_ofile_name;
     phase_ofile_name=output_fname+"_phase.bout";
-    std::vector<double> comp_vec(2, 0);
+    std::vector<ftype> comp_vec(2, 0);
     // objects for computing ni
     cf av_niR(0.0,0.0);
     std::string ni_fname;
     ni_fname=output_fname+"_ni.bout";
-    std::vector<double> ni_vec(2, 0);
+    std::vector<ftype> ni_vec(2, 0);
 
     // objects for computing ni
     cf av_eiR(0.0,0.0);
     std::string ei_fname;
     ei_fname=output_fname+"_ei.bout";
-    std::vector<double> ei_vec(2, 0);
+    std::vector<ftype> ei_vec(2, 0);
     // use negative trajectory for thermal
     int start_traj = -p.n_therm;
 
@@ -1891,7 +1888,7 @@ int main(int argc, char **argv) {
             if (p.n_dump_mes) {
                 // Measure the imaginary part of the action and add it to the sum.
                 ftype s_im=measure_s_im(S,bcmsid,p);
-                av_phase+=s_im;
+                av_phase+=expi(-s_im);
 
                 // Measure the charge density times the phase factor and add it to the sum
                 cf niR=measure_niR(S,bcmsid,p);
@@ -1908,26 +1905,28 @@ int main(int argc, char **argv) {
                     hila::out0<<"\n";
                     hila::out0<<"Measurements:";
                     av_phase/=p.n_dump_mes;
-                    comp_vec[0]=cos(av_phase); //Real part
-                    comp_vec[1]=-sin(av_phase); //Imaginary part
+                    comp_vec[0]=av_phase.real(); //Real part
+                    comp_vec[1]=av_phase.imag(); //Imaginary part
                     bwrite_to_file(phase_ofile_name,comp_vec,p,imdump,first_phase);
                     
                     
                     //ni
                     av_niR/=p.n_dump_mes;
-                    comp_vec[0]=av_niR.re; //Real part
-                    comp_vec[1]=av_niR.im; // Imaginary part
+                    comp_vec[0]=av_niR.real(); //Real part
+                    comp_vec[1]=av_niR.imag(); // Imaginary part
                     bwrite_to_file(ni_fname,comp_vec,p,imdump,first_phase);
                     
                     
 
                     //ei
                     av_eiR/=p.n_dump_mes;
-                    comp_vec[0]=av_eiR.re; //Real part
-                    comp_vec[1]=av_eiR.im; // Imaginary part
+                    comp_vec[0]=av_eiR.real(); //Real part
+                    comp_vec[1]=av_eiR.imag(); // Imaginary part
                     bwrite_to_file(ei_fname,comp_vec,p,imdump,first_phase);
                     
-                    hila::out0<<"ni:  "<<(av_niR/expi(-av_phase))/lattice.volume()<<"      ei:   "<<(av_eiR/expi(-av_phase))/lattice.volume()<<"\n \n";
+
+                    hila::out0<<"Phase:  "<<av_phase<<"\n";
+                    hila::out0<<"ni:  "<<(av_niR/av_phase)/lattice.volume()<<"      ei:   "<<p.kappa*(av_eiR/av_phase)/lattice.volume()<<"\n \n";
 
 
                     av_niR=cf(0.0,0.0);
