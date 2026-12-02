@@ -8,12 +8,16 @@
 #define NCOLOR 4
 #endif
 
+#ifndef MOMENTUMSPACE
+#define MOMENTUMSPACE 1
+#endif
+
 using ftype = double;
 using fT = Vector<NCOLOR, ftype>;
 using fTf = Vector<NCOLOR, float>;
 
-#ifndef MOMENTUMSPACE
-#define MOMENTUMSPACE 1
+
+#if MOMENTUMSPACE == 1
 using bcmstype = ftype;
 #else
 using bcmstype = int;
@@ -1231,9 +1235,9 @@ int main(int argc, char **argv) {
     p.source = par.get("source terms");
     // number of replicas
     p.s = par.get("replica number");
-    // momentum space entangling region (sphere) radius for alpha=0
+    // momentum space entangling region (sphere) radius or position space slab width for alpha=0
     p.l = par.get("entangling region l");
-    // momentum space entangling region (sphere) radius for alpha=1
+    // momentum space entangling region (sphere) radius or position space slab width for alpha=1
     p.lc = par.get("entangling region lc");
     // interpolation parameter
     p.alpha = par.get("alpha");
