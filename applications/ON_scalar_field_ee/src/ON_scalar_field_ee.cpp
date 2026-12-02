@@ -12,10 +12,6 @@ using ftype = double;
 using fT = Vector<NCOLOR, ftype>;
 using fTf = Vector<NCOLOR, float>;
 
-#ifndef HBMODE
-#define HBMODE 1
-#endif
-
 #ifndef MOMENTUMSPACE
 #define MOMENTUMSPACE 1
 using bcmstype = ftype;
@@ -1278,7 +1274,7 @@ int main(int argc, char **argv) {
     // set up the lattice
     lattice.setup(lsize);
 
-#if HBMODE == 1 && NCOLOR > 1
+#if NCOLOR > 1
     hila::out0 << "UPDATE ALGORITHM: O(N)-orientation heat bath with radial Metropolis.\n";
 #else
     hila::out0 << "UPDATE ALGORITHM: Metropolis.\n";
