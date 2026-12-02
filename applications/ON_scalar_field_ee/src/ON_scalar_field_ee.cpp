@@ -326,7 +326,7 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
     double rnsq = rn * rn - 1;
     double dtexp = (double)(T::size() - 1) * (::log(rn) - ::log(r)) + al * (rn - r) - (rnsq - rsq) -
                    lambda * (rnsq * rnsq - rsq * rsq);
-    if (dtexp >= 1.0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
+    if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
         S *= rn / r;
     }
 #else
@@ -340,7 +340,7 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
         double rsq = r * r - 1;
         double rnsq = rn * rn - 1;
         double dtexp = al * (rn - r) - (rnsq - rsq) - lambda * (rnsq * rnsq - rsq * rsq);
-        if (dtexp >= 1.0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
+        if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
             S[0] = rn;
         }
     } else {  
@@ -348,7 +348,7 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
         double rn = -r;
         double al = (kappa * nnsum[0] + source[0]);
         double dtexp = al * (rn - r);
-        if (dtexp >= 1.0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
+        if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
             S[0] = rn;
         }
     }
@@ -356,7 +356,7 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
 }
 
 template <typename T, typename atype = hila::arithmetic_type<T>>
-void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &source) {
+void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, const T &source) {
 #if NCOLOR > 1
     const double pi2 = M_PI * 2.0;
     atype r = S.norm();
@@ -533,7 +533,7 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
             if(p.lambda >= 0 && hila::random() < 0.5) {
                 ON_metropolis_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
             } else {
-                ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
+                ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.source);
             }
 #else
             ON_metropolis_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
@@ -618,8 +618,12 @@ double measure_s(const Field<T> (&S)[2], const Field<pT> &bcmsid, const paramete
     // potential term:
     onsites(ALL) {
         atype S2 = S[0][X].squarenorm();
-        s_pot += S2 + p.lambda * (S2 - 1.0) * (S2 - 1.0) - S[0][X].dot(p.source);
-    }
+        if (p.lambda >= 0) {
+            s_pot += S2 + p.lambda * (S2 - 1.0) * (S2 - 1.0) - S[0][X].dot(p.source);
+        } else {
+            s_pot += S2 - S[0][X].dot(p.source);
+        }
+    } 
     s_kin = s.value();
     return s_kin + s_pot.value();
 }
