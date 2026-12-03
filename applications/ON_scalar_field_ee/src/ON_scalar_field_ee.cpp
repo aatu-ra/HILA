@@ -10,7 +10,6 @@
 using ftype = double;
 using fT = Vector<NCOLOR, ftype>;
 using fTf = Vector<NCOLOR, float>;
-using fM=Matrix<NCOLOR,NCOLOR,ftype>;
 using cf=Complex<ftype>;
 
 // define a struct to hold the input parameters: this
@@ -37,8 +36,6 @@ struct parameters {
     ftype time_offset;
     ftype sigma;        // Width of the probability distribution for Metropolis
     ftype mu;           // Chemical potential
-    fM re_muM;
-    fM im_muM;
 };
 
 
@@ -473,7 +470,11 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
             onsites(par) nnsum[X] += S[0][X - d];
         } else {
             move_filtered(S, bcmsid, d, par, true, Sd, p);
-            onsites(par) nnsum[X] += p.re_muM*Sd[X];
+            onsites(par) {
+                Sd[X][0]*=cosh(p.mu);
+                Sd[X][1]*=cosh(p.mu);
+                nnsum[X] += Sd[X];
+            }
         }
     }
 
@@ -606,7 +607,11 @@ void metro_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const paramet
             onsites(par) nnsum[X] += S[0][X - d];
         } else {
             move_filtered(S, bcmsid, d, par, true, Sd, p);
-            onsites(par) nnsum[X] += p.re_muM*Sd[X];
+            onsites(par) {
+                Sd[X][0]*=cosh(p.mu);
+                Sd[X][1]*=cosh(p.mu);
+                nnsum[X] += Sd[X];
+            }
         }
     }
     metro_timer.start();
@@ -685,7 +690,11 @@ void metro_update_parity_opt(Field<T>(&S)[2], const Field<pT> &bcmsid, const par
             onsites(par) nnsum[X] += S[0][X - d];
         } else {
             move_filtered(S, bcmsid, d, par, true, Sd, p);
-            onsites(par) nnsum[X] += p.re_muM*Sd[X];
+            onsites(par) {
+                Sd[X][0]*=cosh(p.mu);
+                Sd[X][1]*=cosh(p.mu);
+                nnsum[X] += Sd[X];
+            }
         }
     }
     metro_timer.start();
@@ -767,8 +776,13 @@ void measure_s(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
             // For the time direction the replica boundary conditions and the chemical potential are taken into account.
             move_filtered(S, bcmsid, d, ALL, false, Sd, p);
             onsites(ALL) {
-                s += -p.kappa * S[0][X].dot(p.re_muM*Sd[X]); //Real part
-                si += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
+                //Real part
+                T tSdx=Sd[X];
+                tSdx[0]*=cosh(p.mu);
+                tSdx[1]*=cosh(p.mu);
+                s += -p.kappa * S[0][X].dot(tSdx); 
+                //Imag part
+                si += -p.kappa * (S[0][X][0]*(-sinh(p.mu)*Sd[X][1])+S[0][X][1]*sinh(p.mu)*Sd[X][0]); //Imaginary part, no need to do the full dot product,since i>1 components are zero
             }
         }
     }
@@ -798,7 +812,9 @@ double measure_s_re(const Field<T> (&S)[2], const Field<pT> &bcmsid, const param
             // For the time direction the replica boundary conditions and the chemical potential are taken into account.
             move_filtered(S, bcmsid, d, ALL, false, Sd, p);
             onsites(ALL) {
-                s += -p.kappa * S[0][X].dot(p.re_muM*Sd[X]);
+                Sd[X][0]*=cosh(p.mu);
+                Sd[X][1]*=cosh(p.mu);
+                s += -p.kappa * S[0][X].dot(Sd[X]);
             }
         }
     }
@@ -822,7 +838,7 @@ double measure_s_im(const Field<T> (&S)[2], const Field<pT> &bcmsid, const param
     Direction d = Direction(NDIM - 1);
     move_filtered(S, bcmsid, d, ALL, false, Sd, p);
     onsites(ALL) {
-        s_im += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]);
+        s_im += -p.kappa * (S[0][X][0]*(-sinh(p.mu)*Sd[X][1])+S[0][X][1]*sinh(p.mu)*Sd[X][0]); // no need to do the full dot product,since i>1 components are zero
     }
     return s_im.value();
 }
@@ -831,23 +847,16 @@ template <typename T, typename pT, typename atype = hila::arithmetic_type<T>>
 cf measure_niR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters &p) {
     // Measure the derivative of the action wrt to mu (real and imaginary parts)
 
-    //Derivatives of the mu matrices are constructed
-    fM re_muMdmu=fM(),im_muMdmu=fM();
-    re_muMdmu.e(0,0)=sinh(p.mu);
-    re_muMdmu.e(1,1)=sinh(p.mu);
-    im_muMdmu.e(0,1)=-cosh(p.mu);
-    im_muMdmu.e(1,0)=cosh(p.mu);
-
-
     Reduction<double> re = 0,im=0,phase_i=0;
     Field<T> Sd;
     // hopping terms only in the time direction:
     Direction d = Direction(NDIM - 1);
     move_filtered(S, bcmsid, d, ALL, false, Sd, p);
     onsites(ALL) {
-        im += p.kappa * S[0][X].dot(im_muMdmu*Sd[X]); //Imaginary part
-        re += p.kappa * S[0][X].dot(re_muMdmu*Sd[X]); //Real part
-        phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
+        //Imaginary part
+        im += p.kappa * (S[0][X][0]*(-cosh(p.mu)*Sd[X][1])+S[0][X][1]*cosh(p.mu)*Sd[X][0]); //Imaginary part, no need to do the full dot product,since i>1 components are zero
+        re += p.kappa * sinh(p.mu)*(S[0][X][0]*Sd[X][0]+S[0][X][1]*Sd[X][1]); //Real part, no need to do the full dot product,since i>1 components are zero
+        phase_i += -p.kappa * (S[0][X][0]*(-sinh(p.mu)*Sd[X][1])+S[0][X][1]*sinh(p.mu)*Sd[X][0]); //Phase factor, no need to do the full dot product,since i>1 components are zero
     }
     cf niR=(re.value()+I*im.value())*expi(-phase_i.value());
     return niR;
@@ -869,9 +878,12 @@ cf measure_eiR(const Field<T> (&S)[2], const Field<pT> &bcmsid, const parameters
         } else {
             move_filtered(S, bcmsid, d, ALL, false, Sd, p);
             onsites(ALL) {
-                im += -S[0][X].dot(p.im_muM*Sd[X]); //Imaginary part
-                re += -S[0][X].dot(p.re_muM*Sd[X]); //Real part
-                phase_i += -p.kappa * S[0][X].dot(p.im_muM*Sd[X]); //Phase factor
+                im += -(S[0][X][0]*(-sinh(p.mu)*Sd[X][1])+S[0][X][1]*sinh(p.mu)*Sd[X][0]); //no need to do the full dot product,since i>1 components are zero
+                T tSdx=Sd[X];
+                tSdx[0]*=cosh(p.mu);
+                tSdx[1]*=cosh(p.mu);
+                re += -S[0][X].dot(tSdx); //Real part
+                phase_i += -p.kappa * (S[0][X][0]*(-sinh(p.mu)*Sd[X][1])+S[0][X][1]*sinh(p.mu)*Sd[X][0]); //Phase factor
             }
         }
     }
@@ -1632,16 +1644,6 @@ int main(int argc, char **argv) {
         do_bc_measure=do_metrobc_measure;
     }
 
-    //Matrices containing the mu terms are constructed
-    p.re_muM=fM();p.im_muM=fM();
-    p.re_muM.e(0,0)=cosh(p.mu);
-    p.re_muM.e(1,1)=cosh(p.mu);
-    for (int i=2;i<NCOLOR;i++) {
-        p.re_muM.e(i,i)=1;
-    }
-    p.im_muM.e(0,1)=-sinh(p.mu);
-    p.im_muM.e(1,0)=sinh(p.mu);
-
     std::string output_fname = string_format("O%d", NCOLOR);
     output_fname += string_format("_d%d", NDIM);
     foralldir(d) {
@@ -1903,7 +1905,7 @@ int main(int argc, char **argv) {
                     //Phase
                     int imdump=(trajectory+1)/p.n_dump_mes;
                     hila::out0<<"\n";
-                    hila::out0<<"Measurements:";
+                    hila::out0<<"Measurements: \n";
                     av_phase/=p.n_dump_mes;
                     comp_vec[0]=av_phase.real(); //Real part
                     comp_vec[1]=av_phase.imag(); //Imaginary part
