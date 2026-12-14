@@ -1800,10 +1800,17 @@ int main(int argc, char **argv) {
         if (start==1) {
             onsites(ALL) {
                 // Hot start. The N-vectors are drawn from a gaussian random distribution
-                fT Sn;
-                Sn.gaussian_random(2.5);
+                fT Sn=0;
                 if (p.lambda<0) {
-                    Sn/=Sn.norm(); //Normalize length to one if dealing with non-linear model.
+                    ftype norm=0;
+                    while (norm<=0) {
+                        Sn.gaussian_random(2.5);
+                        norm=Sn.norm();
+                        Sn/=norm; //Normalize length to one if dealing with non-linear model.
+                    }
+                    
+                } else {
+                    Sn.gaussian_random(2.5);
                 }
                 S[0][X]=Sn;
             }
