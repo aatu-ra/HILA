@@ -321,25 +321,8 @@ void move_filtered(const Field<T> (&S)[2], const Field<pT> &bcmsid, const Direct
 // heat-bath functions
 
 template <typename T, typename atype = hila::arithmetic_type<T>>
-void ON_heatbath(T &S, const T &nnsum, atype kappa, atype lambda, const T &source) {
-    T Sn = 0;
-    atype sigma = (atype)(1.0 / sqrt(2.0));
-    T tx0 = 0.5 * (kappa * nnsum + source);
-    while (true) {
-        Sn.gaussian_random(sigma);
-        Sn += tx0;
-        atype rSnsq = Sn.squarenorm() - (atype)1.0;
-        atype texp = -lambda * (rSnsq * rSnsq);
-        if (texp > fp<atype>::lmin && hila::random() < exp(texp)) {
-            S = Sn;
-            break;
-        }
-    }
-    return;
-}
-
-template <typename T, typename atype = hila::arithmetic_type<T>>
 void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &source) {
+#if NCOLOR > 1
     double drsigma = 0.2;
     double r = (double)S.norm();
     double dr = hila::gaussrand() * drsigma;
@@ -347,97 +330,184 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
     if(rn <= 0) {
         return;
     }
-    if(r == 0) {
-        S.gaussian_random();
-        S /= S.norm();
-        S *= rn;
-        return;
-    }
     T kdir = (kappa * nnsum + source);
-    double knorm = (double)kdir.norm();
-    kdir /= knorm;
-    double ar0 = (double)S.dot(kdir) / r;
-    double al = knorm * ar0;
+    double al = (double)S.dot(kdir) / r;
     double rsq = r * r - 1;
     double rnsq = rn * rn - 1;
-    double texp = al * r - rsq - lambda * rsq * rsq;
-    double texpn = al * rn - rnsq - lambda * rnsq * rnsq;
-    double accp= pow(rn / r, T::size() - 1) * exp(texpn - texp);
-    if(hila::random() < accp) {
+    double dtexp = (double)(T::size() - 1) * (::log(rn) - ::log(r)) + al * (rn - r) - (rnsq - rsq) -
+                   lambda * (rnsq * rnsq - rsq * rsq);
+    if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
         S *= rn / r;
     }
+#else
+    if(lambda >= 0) {
+        double drsigma = 0.2;
+        double r = (double)S[0];
+        double dr = hila::gaussrand() * drsigma;
+        double rn = r * (double)(1 - 2 * (int)(2.0 * hila::random())) + dr;
+        T kdir = (kappa * nnsum + source);
+        double al  = (double)(kdir[0]);
+        double rsq = r * r - 1;
+        double rnsq = rn * rn - 1;
+        double dtexp = al * (rn - r) - (rnsq - rsq) - lambda * (rnsq * rnsq - rsq * rsq);
+        if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
+            S[0] = rn;
+        }
+    } else {  
+        double r = (double)S[0];
+        double rn = -r;
+        double al = (kappa * nnsum[0] + source[0]);
+        double dtexp = al * (rn - r);
+        if (dtexp >= 0 || (dtexp > fp<atype>::lmin && hila::random() < ::exp(dtexp))) {
+            S[0] = rn;
+        }
+    }
+#endif
 }
 
 template <typename T, typename atype = hila::arithmetic_type<T>>
-void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &source) {
-#if NCOLOR > 2
-    double pi2 = M_PI * 2.0;
-    atype r=S.norm();
+void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, const T &source, bool nonlinear) {
+#if NCOLOR > 1
+    const double pi2 = M_PI * 2.0;
+    atype r;
+    if (nonlinear) {
+        r=1.0;
+    } else {
+        r=S.norm();
+    }
     T kdir = (kappa * nnsum + source);
     atype knorm = kdir.norm();
-    if (r==0 || knorm==0) {
-        return;
-    }
     kdir /= knorm;
     atype ar0 = 0;
     atype al = knorm * r;
 
-#if NCOLOR == 3
-    double xl = exp((double)(-2.0 * al));
+#if NCOLOR == 2
+    /* best - fisher algorithm */
+    const int LOOPLIM = 100;
+    const double pi = M_PI;
+    double tau = 1.0 + ::sqrt(1.0 + 4.0 * al * al);
+    double rho = (tau - ::sqrt(2.0 * tau)) / (2.0 * al);
+    double x = (1.0 + rho * rho) / (2.0 * rho);
+    double u1, u2;
+    for (int k = 0; k < LOOPLIM; ++k) {
+        do {
+            u1 = hila::random();
+        } while (u1 == 0.0);
+        do {
+            u2 = hila::random();
+        } while (u2 == 0.0);
+        double z = ::cos(pi * u1);
+        double f = (1.0 + x * z) / (x + z);
+        double c = al * (x - f);
+        if (c * (2.0 - c) - u2 > 0.0 || ::log(c / u2) + 1.0 - c >= 0.0) {
+            ar0 = (atype)f;
+            break;
+        }
+    }
+#elif NCOLOR == 3
+    /* creutz-like algorithm (no correction needed for NCOLOR==3) */
+    double xl = ::exp((double)(-2.0 * al));
     double xd = 1.0 - xl;
     double xr = xl + xd * hila::random();
-    ar0 = (atype)(1.0 + log((double)xr) / al);
-#else
-    int test = 0;
-    if (al > sqrt(T::size())) { /* k-p algorithm */
+    ar0 = (atype)(1.0 + ::log((double)xr) / al);
+#elif NCOLOR == 4
+    const int LOOPLIM = 100;
+    if (al > (atype)1.06) { /* k-p-like algorithm (modified: delsq-term from correction factor is
+                              absorbed into gaussian) */
         double xr3, xr4, delsq;
-        for (int k = 0; k < 40 && !test; ++k) {
+        for (int k = 0; k < LOOPLIM; ++k) {
             /* draw delsq from distribution delsq^(NCOLOR-2)/2 * exp(-al * delsq) */
-            delsq = -log(1.0 - hila::random());
+            delsq = -::log(1.0 - hila::random());
             for (int i = 0; i < (T::size() - 3) / 2; ++i) {
-                delsq -= log(1.0 - hila::random());
+                delsq -= ::log(1.0 - hila::random());
             }
-            if(T::size() % 2 == 0) {
-                xr3 = cos(pi2 * hila::random());
-                delsq -= xr3 * xr3 *log(1.0 - hila::random());
+            if (T::size() % 2 == 0) {
+                xr3 = ::cos(pi2 * hila::random());
+                delsq -= xr3 * xr3 * ::log(1.0 - hila::random());
             }
-            delsq /= al;
+            delsq /= al + (double)(T::size() - 3) / 4.0;
             /* correct for factor sqrt(1 - delsq/2)^(NCOLOR-3) */
             if (delsq < 2.0) {
                 xr4 = hila::random();
-                if (pow(1.0 - 0.5 * delsq, (T::size() - 3)) > xr4 * xr4) {
-                    test = 1;
+                if (::log(xr4) <
+                        0.5 * (double)(T::size() - 3) * (::log(1.0 - 0.5 * delsq) + 0.5 * delsq)) {
                     ar0 = (atype)(1.0 - delsq);
+                    break;
                 }
             }
         }
-    } else { /* now al <= sqrt(NCOLOR) with creutz algorithm */
+    } else { /* now al <= 1.0  with creutz-like algorithm */
         double xr1, xr2, xr, a0;
-        double xl = exp((double)(-2.0 * al));
+        double xl = ::exp((double)(-2.0 * al));
         double xd = 1.0 - xl;
-        for (int k = 0; k < 40 && test == 0; ++k) {
+        for (int k = 0; k < LOOPLIM; ++k) {
             /* get two random numbers */
             xr1 = hila::random();
             xr2 = hila::random();
             xr = xl + xd * xr1;
-            a0 = 1.0 + log((double)xr) / al;
+            a0 = 1.0 + ::log((double)xr) / al;
             /* correct for factor sqrt(1 - a0^2)^(NCOLOR-3) */
             if (pow(1.0 - a0 * a0, T::size() - 3) > xr2 * xr2) {
                 ar0 = (atype)a0;
-                test = 1;
+                break;
             }
         }
     }
-
+#else
+    const atype allim = (atype)(-1.3603486669498444 - 0.6795107426530612 * NCOLOR +
+                         0.45452224799664254 * NCOLOR * NCOLOR) /
+                        (2.392782522285113 + 0.7494536749185061 * NCOLOR);
+    const int LOOPLIM = 100;
+    if (al > allim) { /* k-p-like algorithm (modified: delsq-term from correction factor is absorbed
+                         into gaussian) */
+        double xr3, xr4, delsq;
+        for (int k = 0; k < LOOPLIM; ++k) {
+            /* draw delsq from distribution delsq^(NCOLOR-2)/2 * exp(-(al + 0.25 * (T::size() - 3)) * delsq) */
+            delsq = -::log(1.0 - hila::random());
+            for (int i = 0; i < (T::size() - 3) / 2; ++i) {
+                delsq -= ::log(1.0 - hila::random());
+            }
+            if(T::size() % 2 == 0) {
+                xr3 = ::cos(pi2 * hila::random());
+                delsq -= xr3 * xr3 * ::log(1.0 - hila::random());
+            }
+            delsq /= al + 0.25 * (double)(T::size() - 3);
+            /* correct for factor sqrt(1 - delsq/2)^(NCOLOR-3) * exp(delsq * (NCOLOR-3) / 4) */
+            if (delsq < 2.0) {
+                xr4 = hila::random();
+                if (::log(xr4) < 0.5 * (double)(T::size() - 3) * (::log(1.0 - 0.5 * delsq) + 0.5 * delsq)) {
+                    ar0 = (atype)(1.0 - delsq);
+                    break;
+                }
+            }
+        }
+    } else { /* now al <= allim  with shifted and corrected gaussian instead of creutz-like
+                algorithm */
+        double a0;
+        double x0 = al / (double)(T::size() - 3);
+        double sigma = 1.0 / ::sqrt((double)(T::size() - 3));
+        for (int k = 0; k < LOOPLIM; ++k) {
+            a0 = hila::gaussrand() * sigma + x0;
+            if(-1.0 < a0 && a0 < 1.0) {
+                if (::log(hila::random()) <
+                    0.5 * (double)(T::size() - 3) * (::log(1.0 - a0 * a0) + a0 * a0)) {
+                    ar0 = (atype)a0;
+                    break;
+                }
+            }
+        }
+    }
+#endif
     S.gaussian_random();
     S -= S.dot(kdir) * kdir;
-    S /= S.norm();
-    S *= r * sqrt(1.0 - ar0 * ar0);
+    double rs = S.norm();
+    if(rs > 0) {
+        S *= ::sqrt(1.0 - ar0 * ar0) * r / rs;
+    }
     S += ar0 * r * kdir;
 #endif
-
-#endif
 }
+
 
 /**
  * @brief Wrapper function to updated O(N) scalar field per paraity
@@ -458,6 +528,8 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
 
     Field<T> Sd, nnsum = 0;
 
+    bool nonlinear=p.lambda<0;
+
     foralldir(d) {
         if (d < NDIM - 1) {
             S[0].start_gather(-d);
@@ -466,7 +538,11 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
             onsites(par) nnsum[X] += S[0][X - d];
         } else {
             move_filtered(S, bcmsid, d, par, true, Sd, p);
-            onsites(par) nnsum[X] += Sd[X];
+            onsites(par) {
+                Sd[X][0]*=cosh(p.mu);
+                Sd[X][1]*=cosh(p.mu);
+                nnsum[X] += Sd[X];
+            }
         }
     }
 
@@ -474,24 +550,25 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
     Direction td = Direction(NDIM - 1);
     onsites(par) {
         if(X.coordinate(td) % 2 == tpar) {
-#if NCOLOR > 2
-            for (int i=0;i<p.n_multhits;i++) {
-                if(hila::random() < 0.5) {
-                    ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
-                } else {
+#if NCOLOR > 1
+            for (int imh=0;imh<p.n_multhits;imh++) {
+                if(!nonlinear && hila::random() < 0.5) {
                     ON_metropolis_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
+                } else {
+                    ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.source, nonlinear);
                 }
             }
 #else
-            for (int i=0;i<p.n_multhits;i++)  {
-                ON_heatbath(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
+            for (int imh=0;imh<p.n_multhits;imh++) {
+                ON_metropolis_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
             }
 #endif
         }
     }
-
     hb_timer.stop();
 }
+
+
 /**
  * @brief Wrapper update function
  * @details field update sweep with randomly chosen spatial and temporal parities 
@@ -764,7 +841,11 @@ double measure_s(const Field<T> (&S)[2], const Field<pT> &bcmsid, const paramete
     // potential term:
     onsites(ALL) {
         atype S2 = S[0][X].squarenorm();
-        s_pot += S2 + p.lambda * (S2 - 1.0) * (S2 - 1.0) - S[0][X].dot(p.source);
+        if (p.lambda>=0) {
+            s_pot += S2 + p.lambda * (S2 - 1.0) * (S2 - 1.0) - S[0][X].dot(p.source);
+        } else {
+            s_pot+=S2-S[0][X].dot(p.source);
+        }
     }
     s_kin = s.value();
     return s_kin + s_pot.value();
@@ -1460,6 +1541,9 @@ int main(int argc, char **argv) {
         hila::terminate(1);
     } else if(p.s==1) {
         hila::out0 << "Warning: replica number is set to s=1.\n";
+    } else if(p.s>1 && tlc<tl) {
+        hila::out0 << "Error: boundary lc smaller then boundary l. Current values are l=" << tl <<" and lc="<<tlc<<"\n";
+        hila::terminate(1);
     }
 
     // specify nearest neighbor topologies (needs to be done before calling lattice.setup())
@@ -1493,6 +1577,11 @@ int main(int argc, char **argv) {
         }
         tempbcmsid+=k[0]*idfactor;
         bcmsid[X] = tempbcmsid;
+    }
+
+    if (p.lambda<0) {
+        ualg=0;
+        hila::out0<<"Only the heatbath update has been implemented for the non-linear model. Overwriting chosen update parameter. \n";
     }
 
     //A pointer to the update trajectory function is created and it is made to refer to the chosen update.
@@ -1572,14 +1661,29 @@ int main(int argc, char **argv) {
         if (start==1) {
             onsites(ALL) {
                 // Hot start. The N-vectors are drawn from a gaussian random distribution
-                fT Sn;
-                Sn.gaussian_random(2.5);
+                fT Sn=0;
+                if (p.lambda<0) {
+                    ftype norm=0;
+                    while (norm<=0) {
+                        Sn.gaussian_random(2.5);
+                        norm=Sn.norm();
+                        Sn/=norm; //Normalize length to one if dealing with non-linear model.
+                    }
+                    
+                } else {
+                    Sn.gaussian_random(2.5);
+                }
                 S[0][X]=Sn;
             }
             hila::out0<<"Hot start \n";
         } else {
-            //Cold start. Everything is set to zero
-            S[0] = 0;
+            //Cold start.
+            //Everything is set to zero in the linear case
+            S[0]=0;
+            //In the non-linear case the first component of each vector is set to 1.
+            onsites(ALL) {
+                S[0][X][0]=1; 
+            }
             hila::out0<<"Cold start \n";
         }
     }
