@@ -370,15 +370,17 @@ void ON_metropolis_r(T &S, const T &nnsum, atype kappa, atype lambda, const T &s
 }
 
 template <typename T, typename atype = hila::arithmetic_type<T>>
-void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, const T &source) {
+void ON_heatbath_const_r(T &S, const T &nnsum, atype kappa, const T &source, bool nonlinear) {
 #if NCOLOR > 1
     const double pi2 = M_PI * 2.0;
-    atype r = S.norm();
+    atype r;
+    if (nonlinear) {
+        r=1.0;
+    } else {
+        r=S.norm();
+    }
     T kdir = (kappa * nnsum + source);
     atype knorm = kdir.norm();
-    if (r==0 || knorm==0) {
-        return;
-    }
     kdir /= knorm;
     atype ar0 = 0;
     atype al = knorm * r;
@@ -530,6 +532,8 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
 
     Field<T> Sd, nnsum = 0;
 
+    bool nonlinear=p.lambda<0;
+
     foralldir(d) {
         if (d < NDIM - 1) {
             S[0].start_gather(-d);
@@ -552,10 +556,10 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
         if(X.coordinate(td) % 2 == tpar) {
 #if NCOLOR > 1
             for (int imh=0;imh<p.n_multhits;imh++) {
-                if(p.lambda >= 0 && hila::random() < 0.5) {
+                if(!nonlinear && hila::random() < 0.5) {
                     ON_metropolis_r(S[0][X], nnsum[X], p.kappa, p.lambda, p.source);
                 } else {
-                    ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.source);
+                    ON_heatbath_const_r(S[0][X], nnsum[X], p.kappa, p.source, nonlinear);
                 }
             }
 #else
@@ -567,6 +571,8 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
     }
     hb_timer.stop();
 }
+
+
 /**
  * @brief Wrapper update function
  * @details field update sweep with randomly chosen spatial and temporal parities 
@@ -895,7 +901,7 @@ double measure_s_re(const Field<T> (&S)[2], const Field<pT> &bcmsid, const param
         if (p.lambda>=0) {
             s_pot += S2 + p.lambda * (S2 - 1.0) * (S2 - 1.0) - S[0][X].dot(p.source);
         } else {
-            s_pot+=S2 - S[0][X].dot(p.source);
+            s_pot+=S2-S[0][X].dot(p.source);
         }
     }
     s_kin = s.value();
@@ -1819,11 +1825,9 @@ int main(int argc, char **argv) {
             //Cold start.
             //Everything is set to zero in the linear case
             S[0]=0;
-            if (p.lambda<0) {
-                //In the non-linear case the first component of each vector is set to 1.
-                onsites(ALL) {
-                    S[0][X][0]=1; 
-                }
+            //In the non-linear case the first component of each vector is set to 1.
+            onsites(ALL) {
+                S[0][X][0]=1; 
             }
             hila::out0<<"Cold start \n";
         }
