@@ -539,8 +539,6 @@ void hb_update_parity(Field<T>(&S)[2], const Field<pT> &bcmsid, const parameters
         } else {
             move_filtered(S, bcmsid, d, par, true, Sd, p);
             onsites(par) {
-                Sd[X][0]*=cosh(p.mu);
-                Sd[X][1]*=cosh(p.mu);
                 nnsum[X] += Sd[X];
             }
         }
